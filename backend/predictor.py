@@ -7,8 +7,8 @@ import streamlit as st
 
 from skimage.feature import hog, local_binary_pattern
 
-MODEL_PATH = "best_crop_pest_model.joblib"
-FILE_ID = "12m4GtiC3ZD5RfBtAVzPaO1ltq3su3XPP"
+MODEL_PATH = "best_crop_pest_model_100.joblib"
+FILE_ID = "1tibV7tQM_jRodF7mYIsnnxnYeWCoAcwl"
 
 
 
