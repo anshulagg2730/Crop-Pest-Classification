@@ -1,8 +1,7 @@
 # Crop Pest Classification using Machine Learning
 
-**Team Name:** AI Innovators
 
-A machine-learning project that classifies agricultural insect pests from images using handcrafted image descriptors and four classical ML algorithms.
+This project focuses on identifying agricultural insect pests from images using machine learning and image processing techniques. It extracts color, texture, and shape features from images and uses four machine learning algorithms to classify different pest categories.
 
 ## Algorithms
 1. Support Vector Machine (SVM)
