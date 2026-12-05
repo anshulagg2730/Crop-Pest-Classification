@@ -1,8 +1,12 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import streamlit as st
 import numpy as np
 from PIL import Image
 from backend.predictor import predict_pest
-
 st.set_page_config(
     page_title="Crop Pest Classification",
     page_icon="🌿",
