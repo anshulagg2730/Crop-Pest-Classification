@@ -11,6 +11,7 @@ MODEL_PATH = "best_crop_pest_model.joblib"
 FILE_ID = "12m4GtiC3ZD5RfBtAVzPaO1ltq3su3XPP"
 
 
+@st.cache_resource
 def load_model():
     if not os.path.exists(MODEL_PATH):
         url = f"https://drive.google.com/uc?id={FILE_ID}"
@@ -23,8 +24,6 @@ def load_model():
         return joblib.load(MODEL_PATH)
     except Exception as e:
         raise RuntimeError(f"Model loading failed: {e}")
-
-
 
 IMAGE_SIZE = (128, 128)
 
