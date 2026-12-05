@@ -1,20 +1,14 @@
 
 import sys
-import json
-import hashlib
 from pathlib import Path
-from datetime import datetime
-from io import BytesIO
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import streamlit as st
 import numpy as np
-import cv2
 from PIL import Image
-
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-from backend.predictor import load_model, extract_features
+from datetime import datetime
+from backend.predictor import predict_pest
 
 st.set_page_config(
     page_title="CropGuard AI",
@@ -23,800 +17,528 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# -------------------- LANGUAGE --------------------
+# ---------------- SESSION STATE ----------------
+if "language" not in st.session_state:
+    st.session_state.language = "English"
 
-TEXT = {
-    "English": {
-        "tagline": "Intelligent Agricultural Pest Detection",
-        "dashboard": "Dashboard",
-        "classify": "Pest Classification",
-        "history": "Prediction History",
-        "about": "About Project",
-        "nav": "Navigation",
-        "model": "Model Information",
-        "algorithm": "AI Algorithm",
-        "trees": "Decision Trees",
-        "features": "Feature Extraction",
-        "size": "Image Size",
-        "hero": "Smart Crop Pest Classification System",
-        "desc": "An intelligent machine learning application for agricultural pest classification.",
-        "start": "🚀 Start Pest Classification",
-        "start_desc": "Upload a crop pest image and let AI predict its category.",
-        "classify_title": "Analyze Your Crop Image",
-        "upload": "Upload Pest Image",
-        "upload_help": "Choose a clear JPG, JPEG or PNG image.",
-        "how": "How It Works",
-        "step1": "Upload the pest image",
-        "step2": "Extract HSV, HOG and LBP features",
-        "step3": "Random Forest predicts the category",
-        "step4": "View prediction and probability scores",
-        "preview": "Image Preview",
-        "details": "Image Details",
-        "filename": "Filename",
-        "dimensions": "Dimensions",
-        "filesize": "File Size",
-        "predict": "🔍 Predict Pest",
-        "clear": "↻ Clear Image",
-        "analyzing": "Analyzing image...",
-        "success": "Prediction completed successfully!",
-        "failed": "Prediction failed",
-        "too_large": "Image must be below 20 MB.",
-        "prompt": "Upload an image to start classification.",
-        "results": "Prediction Results",
-        "predicted": "Predicted Pest Category",
-        "confidence": "Model Probability",
-        "top3": "Top 3 Predictions",
-        "disclaimer": "Model probabilities are not guaranteed real-world accuracy.",
-        "download": "⬇️ Download Prediction Report",
-        "history_title": "Prediction History",
-        "clear_history": "Clear History",
-        "no_history": "No predictions yet.",
-        "date": "Date & Time",
-        "about_title": "About CropGuard AI",
-        "about_desc": "CropGuard AI uses machine learning to classify agricultural pest images using a Random Forest model and image features.",
-        "tech": "Technologies Used",
-        "warning": "For educational and research purposes. Not a replacement for professional agricultural diagnosis.",
-        "bad_image": "Unable to open image. Please upload a valid JPG or PNG.",
-        "no_conf": "Probability scores are unavailable.",
-        "footer": "Smart Crop Pest Classification System"
-    },
-    "हिंदी": {
-        "tagline": "स्मार्ट कृषि कीट पहचान प्रणाली",
-        "dashboard": "डैशबोर्ड",
-        "classify": "कीट वर्गीकरण",
-        "history": "प्रीडिक्शन हिस्ट्री",
-        "about": "प्रोजेक्ट के बारे में",
-        "nav": "नेविगेशन",
-        "model": "मॉडल की जानकारी",
-        "algorithm": "AI एल्गोरिदम",
-        "trees": "डिसीजन ट्री",
-        "features": "फीचर एक्सट्रैक्शन",
-        "size": "इमेज साइज़",
-        "hero": "स्मार्ट फसल कीट वर्गीकरण प्रणाली",
-        "desc": "कृषि कीटों की पहचान करने वाला मशीन लर्निंग एप्लिकेशन।",
-        "start": "🚀 कीट वर्गीकरण शुरू करें",
-        "start_desc": "कीट की इमेज अपलोड करें और AI से उसकी श्रेणी जानें।",
-        "classify_title": "अपनी फसल की इमेज का विश्लेषण करें",
-        "upload": "कीट की इमेज अपलोड करें",
-        "upload_help": "साफ JPG, JPEG या PNG इमेज चुनें।",
-        "how": "यह कैसे काम करता है",
-        "step1": "कीट की इमेज अपलोड करें",
-        "step2": "HSV, HOG और LBP फीचर्स निकालें",
-        "step3": "Random Forest श्रेणी का अनुमान लगाता है",
-        "step4": "परिणाम और Probability देखें",
-        "preview": "इमेज प्रीव्यू",
-        "details": "इमेज की जानकारी",
-        "filename": "फाइल का नाम",
-        "dimensions": "डायमेंशन",
-        "filesize": "फाइल साइज़",
-        "predict": "🔍 कीट की पहचान करें",
-        "clear": "↻ इमेज हटाएँ",
-        "analyzing": "इमेज का विश्लेषण हो रहा है...",
-        "success": "प्रीडिक्शन सफलतापूर्वक पूरा हुआ!",
-        "failed": "प्रीडिक्शन असफल",
-        "too_large": "इमेज 20 MB से छोटी होनी चाहिए।",
-        "prompt": "वर्गीकरण शुरू करने के लिए इमेज अपलोड करें।",
-        "results": "प्रीडिक्शन परिणाम",
-        "predicted": "अनुमानित कीट श्रेणी",
-        "confidence": "मॉडल Probability",
-        "top3": "टॉप 3 अनुमान",
-        "disclaimer": "मॉडल Probability वास्तविक दुनिया की गारंटीड सटीकता नहीं है।",
-        "download": "⬇️ प्रीडिक्शन रिपोर्ट डाउनलोड करें",
-        "history_title": "प्रीडिक्शन हिस्ट्री",
-        "clear_history": "हिस्ट्री साफ करें",
-        "no_history": "अभी कोई प्रीडिक्शन नहीं है।",
-        "date": "तारीख और समय",
-        "about_title": "CropGuard AI के बारे में",
-        "about_desc": "CropGuard AI मशीन लर्निंग आधारित कृषि कीट वर्गीकरण एप्लिकेशन है। यह Random Forest और इमेज फीचर्स की मदद से कीटों की श्रेणी का अनुमान लगाता है।",
-        "tech": "इस्तेमाल की गई टेक्नोलॉजी",
-        "warning": "यह शैक्षणिक और शोध उद्देश्यों के लिए है। कृषि विशेषज्ञ की सलाह का विकल्प नहीं है।",
-        "bad_image": "इमेज नहीं खुल सकी। सही JPG या PNG अपलोड करें।",
-        "no_conf": "Probability उपलब्ध नहीं है।",
-        "footer": "स्मार्ट फसल कीट वर्गीकरण प्रणाली"
-    }
+if "page" not in st.session_state:
+    st.session_state.page = "Dashboard"
+
+if "history" not in st.session_state:
+    st.session_state.history = []
+
+if "prediction" not in st.session_state:
+    st.session_state.prediction = None
+
+# ---------------- LANGUAGE ----------------
+EN = {
+    "dashboard": "Dashboard",
+    "classification": "Pest Classification",
+    "history": "Prediction History",
+    "about": "About Project",
+    "welcome": "Smart Crop Pest Classification System",
+    "description": "An intelligent machine learning application for agricultural pest detection.",
+    "algorithm": "AI Algorithm",
+    "trees": "Decision Trees",
+    "features": "Feature Extraction",
+    "start": "Start Pest Classification",
+    "upload": "Upload Crop Pest Image",
+    "predict": "Predict Pest",
+    "how": "How It Works",
+    "step1": "Upload a clear crop pest image.",
+    "step2": "HSV, HOG and LBP features are extracted.",
+    "step3": "Random Forest predicts the pest category.",
+    "step4": "View your prediction result.",
+    "result": "Prediction Result",
+    "category": "Predicted Pest Category",
+    "confidence": "Prediction Confidence",
+    "history_title": "Your Prediction History",
+    "no_history": "No predictions yet. Upload an image to get started.",
+    "clear": "Clear History",
+    "about_title": "About CropGuard AI",
+    "about_text": "CropGuard AI is a machine learning based agricultural pest classification system. It uses image processing and a Random Forest classifier to predict pest categories.",
+    "model": "Model Information",
+    "image_size": "Image Size",
+    "language": "Language",
+    "upload_hint": "Supported formats: JPG, JPEG, PNG",
+    "processing": "Analyzing image...",
+    "success": "Prediction completed successfully!",
+    "error": "Prediction failed. Please try another image.",
+    "home": "Home"
 }
 
-# -------------------- SESSION STATE --------------------
-
-defaults = {
-    "language": "English",
-    "page": "Dashboard",
-    "prediction_result": None,
-    "prediction_history": [],
-    "image_hash": None
+HI = {
+    "dashboard": "डैशबोर्ड",
+    "classification": "कीट वर्गीकरण",
+    "history": "पिछले परिणाम",
+    "about": "प्रोजेक्ट के बारे में",
+    "welcome": "स्मार्ट फसल कीट वर्गीकरण सिस्टम",
+    "description": "कृषि कीटों की पहचान के लिए एक स्मार्ट मशीन लर्निंग एप्लिकेशन।",
+    "algorithm": "AI एल्गोरिदम",
+    "trees": "डिसीजन ट्री",
+    "features": "फीचर एक्सट्रैक्शन",
+    "start": "कीट वर्गीकरण शुरू करें",
+    "upload": "फसल के कीट की फोटो अपलोड करें",
+    "predict": "कीट की पहचान करें",
+    "how": "यह कैसे काम करता है",
+    "step1": "कीट की साफ फोटो अपलोड करें।",
+    "step2": "HSV, HOG और LBP फीचर्स निकाले जाते हैं।",
+    "step3": "Random Forest कीट की श्रेणी बताता है।",
+    "step4": "अपना परिणाम देखें।",
+    "result": "पहचान का परिणाम",
+    "category": "पहचानी गई कीट श्रेणी",
+    "confidence": "पहचान का विश्वास स्तर",
+    "history_title": "आपके पिछले परिणाम",
+    "no_history": "अभी कोई परिणाम नहीं है। फोटो अपलोड करके शुरू करें।",
+    "clear": "इतिहास हटाएं",
+    "about_title": "CropGuard AI के बारे में",
+    "about_text": "CropGuard AI एक मशीन लर्निंग आधारित कृषि कीट वर्गीकरण सिस्टम है। यह इमेज प्रोसेसिंग और Random Forest मॉडल से कीटों की श्रेणी का अनुमान लगाता है।",
+    "model": "मॉडल की जानकारी",
+    "image_size": "इमेज साइज",
+    "language": "भाषा",
+    "upload_hint": "सपोर्टेड फॉर्मेट: JPG, JPEG, PNG",
+    "processing": "फोटो का विश्लेषण हो रहा है...",
+    "success": "पहचान सफलतापूर्वक पूरी हुई!",
+    "error": "पहचान नहीं हो सकी। दूसरी फोटो आजमाएं।",
+    "home": "होम"
 }
 
-for key, value in defaults.items():
-    if key not in st.session_state:
-        st.session_state[key] = value
+T = HI if st.session_state.language == "Hindi" else EN
 
-
-def go_to_classifier():
-    st.session_state.page = "Pest Classification"
-
-
-def clear_image():
-    st.session_state.prediction_result = None
-    st.session_state.image_hash = None
-    st.session_state.pop("image_uploader", None)
-
-
-def change_language():
-    st.session_state.language = st.session_state.language_picker
-
-
-lang = st.session_state.language
-t = TEXT[lang]
-
-# -------------------- CUSTOM CSS --------------------
-
+# ---------------- CUSTOM CSS ----------------
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&display=swap');
-
-:root {
-    --forest: #103d2e;
-    --green: #176747;
-    --mint: #eaf5ee;
-    --ink: #173b2d;
-}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 html, body, [class*="css"] {
-    font-family: 'DM Sans', 'Noto Sans Devanagari', sans-serif;
+    font-family: 'Inter', sans-serif;
 }
 
 .stApp {
-    background: #f4f8f5;
-    color: #183b2e;
-}
-
-.block-container {
-    max-width: 1380px;
-    padding-top: 1.5rem;
-    padding-bottom: 2rem;
+    background: #f3f8f5;
 }
 
 [data-testid="stSidebar"] {
-    background: linear-gradient(180deg, #0d2b22, #123d2e);
+    background: linear-gradient(180deg, #092f25 0%, #104b38 100%);
 }
 
 [data-testid="stSidebar"] * {
-    color: #f1f8f3;
+    color: #f3fff8 !important;
 }
 
-[data-testid="stSidebar"] hr {
-    border-color: #426657;
+[data-testid="stSidebar"] .stRadio label {
+    padding: 9px 5px;
+    font-weight: 600;
 }
 
 .hero {
-    background: linear-gradient(115deg, #103d2e, #176747, #20845c);
-    padding: 36px;
+    background: linear-gradient(115deg, #0b4936, #16845c);
+    padding: 42px 44px;
     border-radius: 22px;
     color: white;
     margin-bottom: 28px;
-    box-shadow: 0 12px 30px #174c341c;
+    box-shadow: 0 10px 30px rgba(12,75,52,.12);
 }
 
 .hero h1 {
-    color: white;
-    font-size: clamp(30px, 4vw, 42px);
+    font-size: 40px;
     font-weight: 800;
-    margin-bottom: 8px;
+    margin: 0;
+    color: white;
 }
 
 .hero p {
-    color: #d9eee2;
+    color: #e0f5e9;
     font-size: 15px;
+    margin-top: 12px;
 }
 
 .section-title {
-    color: #173e2e;
+    color: #124d38;
     font-size: 24px;
     font-weight: 800;
-    margin: 20px 0 14px;
+    margin: 25px 0 16px 0;
 }
 
 .metric-card {
     background: white;
-    border: 1px solid #e0ebe3;
-    border-radius: 16px;
-    padding: 22px;
-    min-height: 112px;
-    box-shadow: 0 5px 18px #173e2e08;
+    border: 1px solid #e1ebe4;
+    border-radius: 17px;
+    padding: 23px;
+    min-height: 120px;
+    box-shadow: 0 5px 18px rgba(0,0,0,.025);
 }
 
 .metric-label {
-    color: #7a8c80;
+    color: #7a8b81;
     font-size: 11px;
     font-weight: 800;
-    text-transform: uppercase;
     letter-spacing: 1px;
+    text-transform: uppercase;
 }
 
 .metric-value {
-    color: #17583a;
-    font-size: 21px;
+    color: #15543c;
+    font-size: 23px;
     font-weight: 800;
     margin-top: 12px;
 }
 
-.panel {
+.info-card {
     background: white;
     border: 1px solid #e0ebe3;
+    padding: 24px;
     border-radius: 17px;
-    padding: 22px;
-    box-shadow: 0 5px 18px #173e2e08;
-}
-
-.upload-panel {
-    background: linear-gradient(145deg, white, #f1f8f3);
-    border: 1px dashed #8bb99c;
-    border-radius: 16px;
-    padding: 20px;
+    margin-bottom: 15px;
 }
 
 .result-card {
-    background: linear-gradient(120deg, #e8f6ed, #f6fbf7);
-    border: 1px solid #b9dec6;
-    border-radius: 18px;
+    background: #e4f5e9;
+    border: 1px solid #b8dfc5;
+    border-radius: 16px;
     padding: 24px;
-    margin: 12px 0;
+    color: #125436;
 }
 
-.result-label {
-    color: #527b60;
-    font-size: 12px;
-    font-weight: 800;
-    text-transform: uppercase;
+.small-muted {
+    color: #7b8d83;
+    font-size: 13px;
 }
 
-.result-value {
-    color: #145b36;
-    font-size: 32px;
-    font-weight: 800;
-    margin-top: 8px;
-}
-
-div.stButton > button,
-.stDownloadButton > button {
-    background: #176747;
+.stButton > button {
+    background: #137451;
     color: white;
-    border: 1px solid #176747;
-    border-radius: 11px;
-    min-height: 44px;
+    border: none;
+    border-radius: 10px;
+    padding: 11px 22px;
     font-weight: 700;
+    min-height: 43px;
 }
 
-div.stButton > button:hover,
-.stDownloadButton > button:hover {
-    background: #104b34;
+.stButton > button:hover {
+    background: #0b563b;
     color: white;
-    border-color: #104b34;
+    border: none;
 }
 
-div[data-testid="stFileUploader"] section {
-    background: #f0f7f2;
-    border: 1px dashed #83b397;
-    border-radius: 13px;
-}
-
-div[data-testid="stFileUploader"] button {
-    background: #176747;
-    color: white;
-    border-radius: 9px;
-}
-
-[data-testid="stMetric"] {
+[data-testid="stFileUploader"] {
     background: white;
-    border: 1px solid #e0ebe3;
-    padding: 14px;
-    border-radius: 13px;
+    border: 1px dashed #80ad92;
+    border-radius: 15px;
+    padding: 16px;
 }
 
-.footer {
-    text-align: center;
-    color: #829087;
-    font-size: 12px;
-    padding-top: 18px;
-}
-
-#MainMenu, footer {
+footer {
     visibility: hidden;
 }
 
-header[data-testid="stHeader"] {
-    background: transparent;
+#MainMenu {
     visibility: hidden;
-    height: 0;
-}
-
-@media (max-width: 800px) {
-    .block-container {
-        padding: 1rem;
-    }
-    .hero {
-        padding: 24px;
-    }
-    .metric-value {
-        font-size: 18px;
-    }
 }
 </style>
 """, unsafe_allow_html=True)
 
-# -------------------- SIDEBAR --------------------
-
+# ---------------- SIDEBAR ----------------
 with st.sidebar:
-    st.markdown("## 🌿 CropGuard AI")
-    st.caption(t["tagline"])
-    st.divider()
+    st.markdown("""
+    <div style="padding:18px 4px 22px 4px;">
+        <h2 style="color:white;margin:0;">🌿 CropGuard AI</h2>
+        <p style="color:#b7d5c7;font-size:13px;">
+        Intelligent Agricultural Pest Detection
+        </p>
+    </div>
+    <hr style="border-color:#477363;">
+    """, unsafe_allow_html=True)
 
-    st.markdown("**LANGUAGE / भाषा**")
-
-    st.radio(
-        "Select language",
-        ["English", "हिंदी"],
-        key="language_picker",
-        horizontal=True,
-        label_visibility="collapsed",
-        index=0 if lang == "English" else 1,
-        on_change=change_language
-    )
-
-    lang = st.session_state.language
-    t = TEXT[lang]
-
-    st.divider()
-    st.markdown(f"### 🧭 {t['nav']}")
+    st.markdown("### 🧭 Navigation")
 
     pages = [
-        t["dashboard"],
-        t["classify"],
-        t["history"],
-        t["about"]
+        T["dashboard"],
+        T["classification"],
+        T["history"],
+        T["about"]
     ]
 
     page_map = {
-        t["dashboard"]: "Dashboard",
-        t["classify"]: "Pest Classification",
-        t["history"]: "Prediction History",
-        t["about"]: "About Project"
+        T["dashboard"]: "Dashboard",
+        T["classification"]: "Pest Classification",
+        T["history"]: "Prediction History",
+        T["about"]: "About Project"
     }
 
-    current_label = {
-        "Dashboard": t["dashboard"],
-        "Pest Classification": t["classify"],
-        "Prediction History": t["history"],
-        "About Project": t["about"]
-    }[st.session_state.page]
+    current_label = next(
+        (label for label, page in page_map.items()
+         if page == st.session_state.page),
+        T["dashboard"]
+    )
 
-    selected_page = st.radio(
+    selected = st.radio(
         "Navigation",
         pages,
         index=pages.index(current_label),
-        key="navigation_picker",
-        label_visibility="collapsed"
+        label_visibility="collapsed",
+        key="navigation"
     )
 
-    st.session_state.page = page_map[selected_page]
+    st.session_state.page = page_map[selected]
 
-    st.divider()
-    st.markdown(f"### 🤖 {t['model']}")
+    st.markdown("<hr style='border-color:#477363;'>", unsafe_allow_html=True)
 
-    st.write(f"**{t['algorithm']}:** Random Forest")
-    st.write(f"**{t['trees']}:** 100")
-    st.write(f"**{t['features']}:** HSV + HOG + LBP")
-    st.write(f"**{t['size']}:** 128 × 128")
+    st.markdown("### ⚙️ " + T["model"])
+    st.markdown("**Algorithm:** Random Forest")
+    st.markdown("**Decision Trees:** 100")
+    st.markdown("**Features:** HSV + HOG + LBP")
+    st.markdown("**Image Size:** 128 × 128")
 
-    st.divider()
-    st.markdown("### 📁 Supported Images")
-    st.write("JPG · JPEG · PNG")
-    st.caption("Maximum upload size: 20 MB")
+    st.markdown("<hr style='border-color:#477363;'>", unsafe_allow_html=True)
 
-# -------------------- HERO --------------------
+    language_choice = st.selectbox(
+        "🌐 " + T["language"],
+        ["English", "Hindi"],
+        index=0 if st.session_state.language == "English" else 1
+    )
 
-st.markdown(f"""
+    if language_choice != st.session_state.language:
+        st.session_state.language = language_choice
+        st.rerun()
+
+    st.caption("CropGuard AI • Machine Learning Project")
+
+# ---------------- HERO ----------------
+st.markdown("""
 <div class="hero">
     <h1>🌿 CropGuard AI</h1>
-    <p><b>{t['hero']}</b></p>
-    <p>{t['desc']}</p>
+    <p><b>Smart Crop Pest Classification System</b></p>
+    <p>An intelligent machine learning application for agricultural pest detection.</p>
 </div>
 """, unsafe_allow_html=True)
 
-# -------------------- DASHBOARD --------------------
-
+# ---------------- DASHBOARD ----------------
 if st.session_state.page == "Dashboard":
 
     st.markdown(
-        f'<div class="section-title">📊 {t["dashboard"]}</div>',
+        '<div class="section-title">📊 ' + T["dashboard"] + '</div>',
         unsafe_allow_html=True
     )
 
     c1, c2, c3 = st.columns(3)
 
-    cards = [
-        (t["algorithm"], "Random Forest"),
-        (t["trees"], "100"),
-        (t["features"], "HSV + HOG + LBP")
-    ]
+    with c1:
+        st.markdown("""
+        <div class="metric-card">
+        <div class="metric-label">AI ALGORITHM</div>
+        <div class="metric-value">Random Forest</div>
+        </div>
+        """, unsafe_allow_html=True)
 
-    for col, (label, value) in zip([c1, c2, c3], cards):
-        with col:
-            st.markdown(
-                f'<div class="metric-card">'
-                f'<div class="metric-label">{label}</div>'
-                f'<div class="metric-value">{value}</div>'
-                f'</div>',
-                unsafe_allow_html=True
-            )
+    with c2:
+        st.markdown("""
+        <div class="metric-card">
+        <div class="metric-label">DECISION TREES</div>
+        <div class="metric-value">100 Trees</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with c3:
+        st.markdown("""
+        <div class="metric-card">
+        <div class="metric-label">FEATURE EXTRACTION</div>
+        <div class="metric-value">HSV + HOG + LBP</div>
+        </div>
+        """, unsafe_allow_html=True)
 
     st.markdown(
-        f'<div class="section-title">🚀 {t["start"]}</div>',
+        '<div class="section-title">🚀 Get Started</div>',
         unsafe_allow_html=True
     )
 
-    st.markdown(
-        f'<div class="panel">{t["start_desc"]}</div>',
-        unsafe_allow_html=True
-    )
+    st.markdown("""
+    <div class="info-card">
+        Upload a crop pest image and let AI predict its category.
+        <br><br>
+        <span class="small-muted">Fast image-based pest classification using machine learning.</span>
+    </div>
+    """, unsafe_allow_html=True)
 
-    st.write("")
+    if st.button("🚀 " + T["start"], key="start_classification"):
+        st.session_state.page = "Pest Classification"
+        st.rerun()
 
-    st.button(
-        t["start"],
-        type="primary",
-        on_click=go_to_classifier
-    )
+    st.markdown('<div class="section-title">📌 ' + T["how"] + '</div>', unsafe_allow_html=True)
 
-# -------------------- CLASSIFICATION --------------------
+    a, b = st.columns(2)
 
+    with a:
+        st.markdown('<div class="info-card">📤 <b>01. Upload</b><br><br>' + T["step1"] + '</div>', unsafe_allow_html=True)
+        st.markdown('<div class="info-card">🔬 <b>02. Extract</b><br><br>' + T["step2"] + '</div>', unsafe_allow_html=True)
+
+    with b:
+        st.markdown('<div class="info-card">🤖 <b>03. Predict</b><br><br>' + T["step3"] + '</div>', unsafe_allow_html=True)
+        st.markdown('<div class="info-card">📊 <b>04. Results</b><br><br>' + T["step4"] + '</div>', unsafe_allow_html=True)
+
+# ---------------- CLASSIFICATION ----------------
 elif st.session_state.page == "Pest Classification":
 
     st.markdown(
-        f'<div class="section-title">🔬 {t["classify_title"]}</div>',
+        '<div class="section-title">🔬 ' + T["classification"] + '</div>',
         unsafe_allow_html=True
     )
 
     left, right = st.columns([1.15, 0.85], gap="large")
 
     with left:
-        st.markdown('<div class="upload-panel">', unsafe_allow_html=True)
-
-        st.markdown(f"### 📤 {t['upload']}")
+        st.markdown('<div class="info-card"><h3>📤 ' + T["upload"] + '</h3></div>', unsafe_allow_html=True)
 
         uploaded_file = st.file_uploader(
-            t["upload_help"],
+            T["upload_hint"],
             type=["jpg", "jpeg", "png"],
-            key="image_uploader"
+            key="pest_upload"
         )
 
-        st.markdown("</div>", unsafe_allow_html=True)
+        if uploaded_file:
+            if uploaded_file.size > 20 * 1024 * 1024:
+                st.error("Image must be below 20 MB.")
+            else:
+                image = Image.open(uploaded_file).convert("RGB")
 
-    with right:
-        st.markdown('<div class="panel">', unsafe_allow_html=True)
-        st.markdown(f"### 📌 {t['how']}")
+                st.image(
+                    image,
+                    caption="Uploaded Crop Pest Image",
+                    use_container_width=True
+                )
 
-        for number, step in enumerate(
-            [t["step1"], t["step2"], t["step3"], t["step4"]],
-            start=1
-        ):
-            st.markdown(f"**0{number} — {step}**")
-            st.write("")
+                if st.button("🔍 " + T["predict"], use_container_width=True):
+                    try:
+                        with st.spinner(T["processing"]):
+                            prediction = predict_pest(image)
 
-        st.markdown("</div>", unsafe_allow_html=True)
+                            confidence = None
+                            # Confidence is displayed only if the model supports it.
+                            # predict_pest returns the predicted class, so load_model
+                            # is not called separately here.
 
-    if uploaded_file is None:
-        st.info(t["prompt"])
+                            st.session_state.prediction = {
+                                "category": str(prediction),
+                                "confidence": confidence,
+                                "time": datetime.now().strftime("%d %b %Y, %I:%M %p"),
+                                "image": image
+                            }
 
-    elif uploaded_file.size > 20 * 1024 * 1024:
-        st.error(t["too_large"])
+                            st.session_state.history.insert(
+                                0,
+                                {
+                                    "category": str(prediction),
+                                    "time": st.session_state.prediction["time"]
+                                }
+                            )
 
-    else:
-        try:
-            image_bytes = uploaded_file.getvalue()
-            current_hash = hashlib.md5(image_bytes).hexdigest()
+                        st.success(T["success"])
 
-            if current_hash != st.session_state.image_hash:
-                st.session_state.prediction_result = None
-                st.session_state.image_hash = current_hash
+                    except Exception as e:
+                        st.error(T["error"])
+                        st.exception(e)
 
-            image = Image.open(
-                BytesIO(image_bytes)
-            ).convert("RGB")
+        if st.session_state.prediction:
+            result = st.session_state.prediction
 
             st.markdown(
-                f'<div class="section-title">🖼️ {t["preview"]}</div>',
+                '<div class="result-card"><h3>✅ ' +
+                T["result"] + '</h3><h2>' +
+                T["category"] + ': ' +
+                result["category"] +
+                '</h2></div>',
                 unsafe_allow_html=True
             )
 
-            preview_col, detail_col = st.columns(2, gap="large")
+            st.caption("Prediction time: " + result["time"])
 
-            with preview_col:
-                st.image(
-                    image,
-                    caption=uploaded_file.name,
-                    use_container_width=True
-                )
+    with right:
+        st.markdown(
+            '<div class="info-card"><h3>📌 ' + T["how"] + '</h3>'
+            '<p>01. 📤 ' + T["step1"] + '</p>'
+            '<p>02. 🔬 ' + T["step2"] + '</p>'
+            '<p>03. 🤖 ' + T["step3"] + '</p>'
+            '<p>04. 📊 ' + T["step4"] + '</p></div>',
+            unsafe_allow_html=True
+        )
 
-            with detail_col:
-                st.markdown('<div class="panel">', unsafe_allow_html=True)
-                st.markdown(f"### 📋 {t['details']}")
-                st.write(f"**{t['filename']}:** {uploaded_file.name}")
-                st.write(f"**{t['dimensions']}:** {image.width} × {image.height}")
-                st.write(f"**{t['filesize']}:** {uploaded_file.size / 1024:.2f} KB")
-                st.markdown("</div>", unsafe_allow_html=True)
+        st.markdown("""
+        <div class="info-card">
+        <h3>⚙️ Model Details</h3>
+        <p><b>Algorithm:</b> Random Forest</p>
+        <p><b>Trees:</b> 100</p>
+        <p><b>Features:</b> HSV, HOG, LBP</p>
+        <p><b>Input:</b> 128 × 128 pixels</p>
+        </div>
+        """, unsafe_allow_html=True)
 
-            action_col, clear_col = st.columns(2)
-
-            with action_col:
-                predict_clicked = st.button(
-                    t["predict"],
-                    type="primary",
-                    use_container_width=True
-                )
-
-            with clear_col:
-                st.button(
-                    t["clear"],
-                    on_click=clear_image,
-                    use_container_width=True
-                )
-
-            if predict_clicked:
-
-                with st.spinner(t["analyzing"]):
-
-                    try:
-                        image_bgr = cv2.cvtColor(
-                            np.array(image),
-                            cv2.COLOR_RGB2BGR
-                        )
-
-                        features = extract_features(image_bgr)
-                        model = load_model()
-
-                        prediction = model.predict(features)[0]
-
-                        top_predictions = []
-                        confidence = None
-
-                        if hasattr(model, "predict_proba"):
-
-                            probabilities = model.predict_proba(features)[0]
-
-                            top_indices = np.argsort(
-                                probabilities
-                            )[::-1][:3]
-
-                            for idx in top_indices:
-                                top_predictions.append({
-                                    "category": str(model.classes_[idx]),
-                                    "probability": float(probabilities[idx])
-                                })
-
-                            matches = np.where(
-                                model.classes_ == prediction
-                            )[0]
-
-                            if len(matches):
-                                confidence = float(
-                                    probabilities[matches[0]] * 100
-                                )
-
-                        result = {
-                            "prediction": str(prediction),
-                            "confidence": confidence,
-                            "top_predictions": top_predictions,
-                            "filename": uploaded_file.name,
-                            "timestamp": datetime.now().strftime(
-                                "%d-%m-%Y %H:%M:%S"
-                            )
-                        }
-
-                        st.session_state.prediction_result = result
-
-                        st.session_state.prediction_history.insert(
-                            0, result.copy()
-                        )
-
-                        st.session_state.prediction_history = (
-                            st.session_state.prediction_history[:20]
-                        )
-
-                        st.success(t["success"])
-
-                    except Exception as error:
-                        st.error(f"{t['failed']}: {error}")
-
-            result = st.session_state.prediction_result
-
-            if result and current_hash == st.session_state.image_hash:
-
-                st.markdown(
-                    f'<div class="section-title">📊 {t["results"]}</div>',
-                    unsafe_allow_html=True
-                )
-
-                st.markdown(
-                    f'<div class="result-card">'
-                    f'<div class="result-label">{t["predicted"]}</div>'
-                    f'<div class="result-value">Category {result["prediction"]}</div>'
-                    f'</div>',
-                    unsafe_allow_html=True
-                )
-
-                if result["confidence"] is not None:
-                    st.metric(
-                        t["confidence"],
-                        f'{result["confidence"]:.2f}%'
-                    )
-
-                if result["top_predictions"]:
-
-                    st.markdown(f"### 🏆 {t['top3']}")
-
-                    for item in result["top_predictions"]:
-                        st.write(
-                            f'**Category {item["category"]}** — '
-                            f'{item["probability"] * 100:.2f}%'
-                        )
-
-                        st.progress(
-                            min(max(item["probability"], 0.0), 1.0)
-                        )
-
-                else:
-                    st.caption(t["no_conf"])
-
-                st.caption(t["disclaimer"])
-
-                report = {
-                    "project": "CropGuard AI",
-                    "algorithm": "Random Forest",
-                    "number_of_trees": 100,
-                    "predicted_category": result["prediction"],
-                    "confidence_percent": result["confidence"],
-                    "top_predictions": result["top_predictions"],
-                    "image_filename": result["filename"],
-                    "prediction_time": result["timestamp"]
-                }
-
-                st.download_button(
-                    t["download"],
-                    data=json.dumps(
-                        report,
-                        indent=4,
-                        ensure_ascii=False
-                    ),
-                    file_name="CropGuard_AI_Report.json",
-                    mime="application/json",
-                    use_container_width=True
-                )
-
-        except Exception:
-            st.error(t["bad_image"])
-
-# -------------------- HISTORY --------------------
-
+# ---------------- HISTORY ----------------
 elif st.session_state.page == "Prediction History":
 
     st.markdown(
-        f'<div class="section-title">📚 {t["history"]}</div>',
+        '<div class="section-title">📜 ' + T["history_title"] + '</div>',
         unsafe_allow_html=True
     )
 
-    history = st.session_state.prediction_history
+    if not st.session_state.history:
+        st.info(T["no_history"])
+    else:
+        for i, item in enumerate(st.session_state.history):
+            st.markdown(
+                f"""
+                <div class="info-card">
+                <b>Prediction #{i+1}</b>
+                <h3 style="color:#15543c;">🌿 {item['category']}</h3>
+                <span class="small-muted">{item['time']}</span>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
 
-    if history:
-
-        for index, item in enumerate(history, start=1):
-
-            with st.container(border=True):
-
-                col1, col2 = st.columns([1, 2])
-
-                with col1:
-                    st.markdown(
-                        f"### {index}. Category {item['prediction']}"
-                    )
-
-                with col2:
-                    st.write(f"**{t['filename']}:** {item['filename']}")
-                    st.write(f"**{t['date']}:** {item['timestamp']}")
-
-                    if item["confidence"] is not None:
-                        st.write(
-                            f"**{t['confidence']}:** "
-                            f"{item['confidence']:.2f}%"
-                        )
-
-        if st.button(t["clear_history"]):
-            st.session_state.prediction_history = []
-            st.session_state.prediction_result = None
+        if st.button("🗑️ " + T["clear"]):
+            st.session_state.history = []
+            st.session_state.prediction = None
             st.rerun()
 
-    else:
-        st.info(t["no_history"])
-
-# -------------------- ABOUT --------------------
-
+# ---------------- ABOUT ----------------
 elif st.session_state.page == "About Project":
 
     st.markdown(
-        f'<div class="section-title">🌿 {t["about_title"]}</div>',
+        '<div class="section-title">🌱 ' + T["about_title"] + '</div>',
         unsafe_allow_html=True
     )
 
     st.markdown(
-        f'<div class="panel">{t["about_desc"]}</div>',
+        '<div class="info-card"><h3>🌿 CropGuard AI</h3><p>' +
+        T["about_text"] +
+        '</p></div>',
         unsafe_allow_html=True
     )
 
-    st.markdown(
-        f'<div class="section-title">🧠 Machine Learning Architecture</div>',
-        unsafe_allow_html=True
-    )
+    st.markdown("### ⚙️ " + T["model"])
 
-    col1, col2 = st.columns(2)
+    st.table({
+        "Parameter": [
+            "Algorithm",
+            "Number of Trees",
+            "Feature Extraction",
+            "Image Size",
+            "Input Format"
+        ],
+        "Value": [
+            "Random Forest",
+            "100",
+            "HSV + HOG + LBP",
+            "128 × 128",
+            "JPG / JPEG / PNG"
+        ]
+    })
 
-    with col1:
-        st.markdown('<div class="panel">', unsafe_allow_html=True)
-        st.write("**Algorithm:** Random Forest Classifier")
-        st.write("**Decision Trees:** 100")
-        st.write("**Color Features:** HSV Histogram")
-        st.write("**Shape Features:** HOG")
-        st.write("**Texture Features:** Local Binary Patterns")
-        st.write("**Image Size:** 128 × 128")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    with col2:
-        st.markdown('<div class="panel">', unsafe_allow_html=True)
-        st.markdown(f"### 🛠️ {t['tech']}")
-
-        for technology in [
-            "Python",
-            "Streamlit",
-            "OpenCV",
-            "Scikit-learn",
-            "NumPy",
-            "Scikit-image",
-            "Joblib"
-        ]:
-            st.write(f"• {technology}")
-
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    st.warning(t["warning"])
-
-# -------------------- FOOTER --------------------
-
-st.divider()
-
-st.markdown(
-    f'<div class="footer">'
-    f'<b>🌿 CropGuard AI</b><br>{t["footer"]}'
-    '<br><br>Built with Python · Streamlit · OpenCV · Scikit-learn'
-    '<br>© 2026 CropGuard AI'
-    '</div>',
-    unsafe_allow_html=True
-)
+# ---------------- FOOTER ----------------
+st.markdown("""
+<br><hr>
+<div style="text-align:center;color:#82948a;font-size:12px;padding:15px;">
+🌿 <b>CropGuard AI</b> | Smart Agricultural Pest Classification
+<br>Powered by Machine Learning
+</div>
+""", unsafe_allow_html=True)
