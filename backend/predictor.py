@@ -27,6 +27,7 @@ def load_model():
 
 def extract_features(image):
     image = cv2.resize(image, IMAGE_SIZE)
+    IMAGE_SIZE = (128, 128)
 
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     colour = cv2.calcHist(
