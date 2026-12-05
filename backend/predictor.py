@@ -24,30 +24,40 @@ def load_model():
         raise RuntimeError(f"Model loading failed: {e}")
 
 
+
 def extract_features(image):
-    image = cv2.resize(image, (128, 128))
+    image = cv2.resize(image, IMAGE_SIZE)
 
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    color = cv2.calcHist(
+    colour = cv2.calcHist(
         [hsv], [0, 1, 2], None,
         [8, 8, 8], [0, 180, 0, 256, 0, 256]
-    ).flatten()
+    )
+    colour = cv2.normalize(colour, colour).flatten()
 
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
-    texture = hog(
+    hog_f = hog(
         gray,
         orientations=9,
-        pixels_per_cell=(8, 8),
-        cells_per_block=(2, 2)
+        pixels_per_cell=(16, 16),
+        cells_per_block=(2, 2),
+        block_norm='L2-Hys'
     )
 
-    lbp = local_binary_pattern(gray, 8, 1, method="uniform")
-    hist, _ = np.histogram(
+    lbp = local_binary_pattern(
+        gray, P=8, R=1, method='uniform'
+    )
+
+    lbp_hist, _ = np.histogram(
         lbp.ravel(), bins=np.arange(0, 11), range=(0, 10)
     )
+    lbp_hist = lbp_hist.astype('float32')
+    lbp_hist /= lbp_hist.sum() + 1e-7
 
-    return np.hstack([color, texture, hist]).reshape(1, -1)
+    return np.concatenate(
+        [colour, hog_f, lbp_hist]
+    ).astype('float32')
 
 
 def predict_pest(image):
