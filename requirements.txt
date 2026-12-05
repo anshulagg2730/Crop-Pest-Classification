@@ -8,3 +8,5 @@ seaborn
 joblib
 tqdm
 gdown
+streamlit
+opencv-python-headless
